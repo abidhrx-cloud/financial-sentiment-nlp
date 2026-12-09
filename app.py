@@ -16,229 +16,437 @@ from sklearn.pipeline import Pipeline
 SEED = 42
 SHORT_LABELS = ["Bearish", "Bullish", "Neutral"]
 SIGNAL_MAP = {"Bearish": "SELL / RISK", "Bullish": "BUY / POSITIVE", "Neutral": "HOLD / INFO"}
-LABEL_HEX = {"Bearish": "#8c2f22", "Bullish": "#35592e", "Neutral": "#5a5348"}
+LABEL_HEX = {"Bearish": "#b91c1c", "Bullish": "#15803d", "Neutral": "#475569"}
+LABEL_BG = {"Bearish": "#fef2f2", "Bullish": "#f0fdf4", "Neutral": "#f8fafc"}
 ARTIFACT_PATH = "artifacts/tfidf_logreg_sentiment.joblib"
 
-BENCHMARK_MODELS = pd.DataFrame([
-    {"Model": "Hybrid Cascade (tau=0.72)", "Accuracy": 0.8161, "Macro-F1": 0.7729, "Weighted-F1": 0.8189, "Log Loss": 0.5301, "ms / 1k Headlines": 9265.5},
-    {"Model": "TF-IDF + LogisticRegression (C=5.0)", "Accuracy": 0.8263, "Macro-F1": 0.7703, "Weighted-F1": 0.8267, "Log Loss": 0.4988, "ms / 1k Headlines": 104.0},
-    {"Model": "TF-IDF + LightGBM", "Accuracy": 0.7595, "Macro-F1": 0.6810, "Weighted-F1": 0.7633, "Log Loss": 0.6337, "ms / 1k Headlines": 46.8},
-    {"Model": "ProsusAI/FinBERT (Zero-Shot)", "Accuracy": 0.7136, "Macro-F1": 0.6709, "Weighted-F1": 0.7226, "Log Loss": 0.7243, "ms / 1k Headlines": 25859.9},
-])
+BENCHMARK_MODELS = [
+    {"model": "Hybrid Cascade (tau=0.72)", "badge": "Top Macro-F1", "acc": "81.61%", "f1": "0.7729", "wf1": "0.8189", "loss": "0.5301", "lat": "9,265.5 ms"},
+    {"model": "TF-IDF + LogisticRegression (C=5.0)", "badge": "Best Speed & Cal", "acc": "82.63%", "f1": "0.7703", "wf1": "0.8267", "loss": "0.4988", "lat": "104.0 ms"},
+    {"model": "TF-IDF + LightGBM", "badge": "Tree Baseline", "acc": "75.95%", "f1": "0.6810", "wf1": "0.7633", "loss": "0.6337", "lat": "46.8 ms"},
+    {"model": "ProsusAI/FinBERT (Zero-Shot)", "badge": "Domain Shift", "acc": "71.36%", "f1": "0.6709", "wf1": "0.7226", "loss": "0.7243", "lat": "25,859.9 ms"},
+]
 
-BENCHMARK_SLICES = pd.DataFrame([
-    {"Slice": "All Test (n=1,767)", "TF-IDF + LogReg": 0.7703, "TF-IDF + LightGBM": 0.6810, "FinBERT (Zero-Shot)": 0.6709, "Hybrid Cascade (tau=0.72)": 0.7729},
-    {"Slice": "Numerical / Earnings (n=837)", "TF-IDF + LogReg": 0.8182, "TF-IDF + LightGBM": 0.7376, "FinBERT (Zero-Shot)": 0.7108, "Hybrid Cascade (tau=0.72)": 0.8074},
-    {"Slice": "Contrast / Negation (n=76)", "TF-IDF + LogReg": 0.6756, "TF-IDF + LightGBM": 0.6465, "FinBERT (Zero-Shot)": 0.6010, "Hybrid Cascade (tau=0.72)": 0.7378},
-    {"Slice": "Short <=8 words (n=437)", "TF-IDF + LogReg": 0.8282, "TF-IDF + LightGBM": 0.7437, "FinBERT (Zero-Shot)": 0.6921, "Hybrid Cascade (tau=0.72)": 0.8165},
-])
+BENCHMARK_SLICES = [
+    {"slice": "All Test Headlines (n=1,767)", "lr": "0.7703", "lgbm": "0.6810", "fb": "0.6709", "hyb": "0.7729", "best": "hyb"},
+    {"slice": "Numerical / Earnings (n=837)", "lr": "0.8182", "lgbm": "0.7376", "fb": "0.7108", "hyb": "0.8074", "best": "lr"},
+    {"slice": "Contrast / Negation (n=76)", "lr": "0.6756", "lgbm": "0.6465", "fb": "0.6010", "hyb": "0.7378", "best": "hyb"},
+    {"slice": "Short <= 8 Words (n=437)", "lr": "0.8282", "lgbm": "0.7437", "fb": "0.6921", "hyb": "0.8165", "best": "lr"},
+]
 
-PRECISION_COVERAGE = pd.DataFrame([
-    {"Threshold": 0.40, "Coverage (%)": 99.0, "TF-IDF + LogReg Precision (%)": 71.8, "Hybrid Cascade Precision (%)": 69.6, "FinBERT Zero-Shot Precision (%)": 54.7},
-    {"Threshold": 0.50, "Coverage (%)": 90.7, "TF-IDF + LogReg Precision (%)": 75.3, "Hybrid Cascade Precision (%)": 70.2, "FinBERT Zero-Shot Precision (%)": 55.1},
-    {"Threshold": 0.60, "Coverage (%)": 79.2, "TF-IDF + LogReg Precision (%)": 80.6, "Hybrid Cascade Precision (%)": 71.9, "FinBERT Zero-Shot Precision (%)": 57.1},
-    {"Threshold": 0.70, "Coverage (%)": 67.2, "TF-IDF + LogReg Precision (%)": 86.5, "Hybrid Cascade Precision (%)": 74.3, "FinBERT Zero-Shot Precision (%)": 60.3},
-    {"Threshold": 0.80, "Coverage (%)": 53.7, "TF-IDF + LogReg Precision (%)": 92.1, "Hybrid Cascade Precision (%)": 79.7, "FinBERT Zero-Shot Precision (%)": 66.0},
-    {"Threshold": 0.90, "Coverage (%)": 33.5, "TF-IDF + LogReg Precision (%)": 93.5, "Hybrid Cascade Precision (%)": 83.0, "FinBERT Zero-Shot Precision (%)": 75.1},
-])
+PRECISION_POINTS = [
+    (0.40, 99.0, 71.8, 69.6, 54.7),
+    (0.50, 90.7, 75.3, 70.2, 55.1),
+    (0.60, 79.2, 80.6, 71.9, 57.1),
+    (0.70, 67.2, 86.5, 74.3, 60.3),
+    (0.80, 53.7, 92.1, 79.7, 66.0),
+    (0.90, 33.5, 93.5, 83.0, 75.1),
+]
 
 
-def inject_editorial_styles():
+def inject_design_system():
     st.markdown(
         """
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
         :root {
-          --paper: #f4f0e6;
-          --surface: #fcfaf4;
-          --ink: #1c1a15;
-          --muted: #5a5348;
-          --rule: rgba(28, 26, 21, 0.16);
-          --accent: #bf4d19;
-          --forest: #35592e;
-          --oxblood: #8c2f22;
-          --mustard: #8a6116;
+          --canvas: #f7f5f0;
+          --card: #ffffff;
+          --subtle: #f1ede4;
+          --ink: #18181b;
+          --muted: #64615b;
+          --border: #e5e0d5;
+          --accent: #c2410c;
+          --teal: #0f766e;
+          --green: #15803d;
+          --red: #b91c1c;
+          --amber: #b45309;
         }
 
-        html, body, [data-testid="stAppViewContainer"] {
-          background-color: var(--paper);
-          color: var(--ink);
-          font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+        html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+          color-scheme: light !important;
+          background-color: var(--canvas) !important;
+          color: var(--ink) !important;
+          font-family: 'Plus Jakarta Sans', -apple-system, sans-serif;
         }
-
-        [data-testid="stSidebar"] {
-          background-color: #faf7ef;
-          border-right: 1px solid var(--rule);
-        }
-        [data-testid="stHeader"] { background: transparent; }
-        [data-testid="stToolbar"] { visibility: hidden; height: 0; }
-        #MainMenu, footer { visibility: hidden; }
-
-        h1, h2, h3 {
-          font-family: 'Fraunces', Georgia, serif !important;
-          color: var(--ink);
-          letter-spacing: -0.015em;
-        }
-
-        .masthead {
-          border-bottom: 2px solid var(--ink);
-          padding-bottom: 0.9rem;
-          margin-bottom: 1.25rem;
-        }
-        .kicker {
-          font-family: 'JetBrains Mono', monospace;
-          font-size: 0.72rem;
-          letter-spacing: 0.18em;
-          text-transform: uppercase;
-          color: var(--accent);
-          font-weight: 600;
-          margin-bottom: 0.35rem;
-        }
-        .masthead-title {
-          font-family: 'Fraunces', Georgia, serif;
-          font-size: 2.05rem;
-          font-weight: 700;
-          line-height: 1.12;
-          color: var(--ink);
-          margin: 0 0 0.35rem 0;
-        }
-        .masthead-sub {
-          color: var(--muted);
-          font-size: 0.94rem;
-          margin: 0;
-        }
-
-        [data-testid="stMetric"] {
-          background: var(--surface);
-          border: 1px solid var(--rule);
-          border-radius: 2px;
-          padding: 0.75rem 0.9rem;
-        }
-        [data-testid="stMetricLabel"] {
-          font-family: 'JetBrains Mono', monospace !important;
-          font-size: 0.7rem !important;
-          text-transform: uppercase;
-          letter-spacing: 0.08em;
-          color: var(--muted) !important;
-        }
-        [data-testid="stMetricValue"] {
-          font-family: 'Fraunces', Georgia, serif !important;
+        [data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] p,
+        [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p,
+        .stRadio label, .stRadio span, .stCheckbox label, .stCheckbox span,
+        .stMarkdown p, .stMarkdown li, [data-testid="stSlider"] div {
           color: var(--ink) !important;
         }
+        [data-baseweb="popover"], [data-baseweb="menu"], ul[role="listbox"] {
+          background-color: #ffffff !important;
+          color: var(--ink) !important;
+          border: 1px solid var(--border) !important;
+        }
+        ul[role="listbox"] li { color: var(--ink) !important; }
+        [data-testid="stFileUploaderDropzone"] {
+          background-color: var(--card) !important;
+          border: 1.5px dashed #b8b1a3 !important;
+          color: var(--ink) !important;
+        }
+        [data-testid="stFileUploaderDropzone"] * { color: var(--ink) !important; }
+        [data-testid="stHeader"] { background: transparent; height: 0; }
+        [data-testid="stToolbar"], [data-testid="stDecoration"], #MainMenu, footer { display: none !important; }
+        [data-testid="collapsedControl"] { display: none !important; }
 
-        .stButton > button[kind="primary"] {
-          background-color: var(--ink);
-          color: var(--paper);
-          border: 1px solid var(--ink);
-          border-radius: 2px;
-          font-family: 'JetBrains Mono', monospace;
-          font-size: 0.8rem;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
-          padding: 0.5rem 1.1rem;
-          box-shadow: 3px 3px 0 var(--accent);
-        }
-        .stButton > button[kind="primary"]:hover {
-          background-color: var(--accent);
-          border-color: var(--accent);
-          box-shadow: 3px 3px 0 var(--ink);
+        .block-container {
+          max-width: 1140px;
+          padding-top: 1.8rem !important;
+          padding-bottom: 3rem !important;
         }
 
-        .verdict-box {
-          background: var(--surface);
-          border: 1px solid var(--ink);
-          border-left: 5px solid var(--ink);
-          border-radius: 2px;
-          padding: 0.85rem 1.05rem;
-          margin: 0.75rem 0 1rem 0;
-          box-shadow: 3px 3px 0 rgba(28, 26, 21, 0.12);
+        h1, h2, h3 {
+          font-family: 'Newsreader', Georgia, serif !important;
+          color: var(--ink);
+          letter-spacing: -0.02em;
         }
-        .verdict-box.bullish { border-left-color: var(--forest); }
-        .verdict-box.bearish { border-left-color: var(--oxblood); }
-        .verdict-box.uncertain { border-left-color: var(--mustard); }
-        .verdict-tag {
+
+        /* Top navigation strip */
+        .topbar {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding-bottom: 1rem;
+          margin-bottom: 1.25rem;
+          border-bottom: 1px solid var(--border);
+          flex-wrap: wrap;
+          gap: 0.75rem;
+        }
+        .brand-wrap { display: flex; align-items: baseline; gap: 0.75rem; }
+        .brand-name {
+          font-family: 'Newsreader', Georgia, serif;
+          font-size: 1.65rem;
+          font-weight: 700;
+          color: var(--ink);
+          letter-spacing: -0.02em;
+        }
+        .brand-sub {
           font-family: 'JetBrains Mono', monospace;
           font-size: 0.72rem;
+          color: var(--muted);
           text-transform: uppercase;
           letter-spacing: 0.14em;
-          font-weight: 600;
         }
-        .verdict-headline {
-          font-family: 'Fraunces', Georgia, serif;
-          font-size: 1.25rem;
+        .status-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.45rem;
+          background: var(--card);
+          border: 1px solid var(--border);
+          border-radius: 999px;
+          padding: 0.32rem 0.85rem;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 0.72rem;
+          color: var(--ink);
+          box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+        }
+        .status-dot {
+          width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+          display: inline-block;
+        }
+
+        /* Segmented Tabs */
+        [data-baseweb="tab-list"] {
+          background: var(--subtle);
+          padding: 4px;
+          border-radius: 10px;
+          border: 1px solid var(--border);
+          gap: 4px;
+          margin-bottom: 1.25rem;
+          width: fit-content;
+        }
+        [data-baseweb="tab"] {
+          background: transparent !important;
+          border-radius: 7px !important;
+          padding: 0.45rem 1.05rem !important;
+          font-family: 'Plus Jakarta Sans', sans-serif !important;
+          font-size: 0.86rem !important;
+          font-weight: 600 !important;
+          color: var(--muted) !important;
+          border: none !important;
+        }
+        [data-baseweb="tab"][aria-selected="true"] {
+          background: var(--card) !important;
+          color: var(--ink) !important;
+          box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+        }
+        [data-baseweb="tab-highlight"], [data-baseweb="tab-border"] { display: none !important; }
+
+        /* Clean Inputs */
+        .stTextArea textarea, .stSelectbox [data-baseweb="select"] > div {
+          background-color: var(--card) !important;
+          border: 1px solid var(--border) !important;
+          border-radius: 10px !important;
+          font-family: 'Plus Jakarta Sans', sans-serif !important;
+          color: var(--ink) !important;
+          box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+        }
+        [data-baseweb="select"] span, [data-baseweb="select"] div,
+        [data-testid="stTickBarMin"], [data-testid="stTickBarMax"], [data-testid="stThumbValue"] {
+          color: var(--ink) !important;
+        }
+        .stButton > button:not([kind="primary"]) {
+          background-color: var(--card) !important;
+          color: var(--ink) !important;
+          border: 1px solid var(--border) !important;
+        }
+        .stTextArea textarea:focus {
+          border-color: var(--accent) !important;
+          box-shadow: 0 0 0 2px rgba(194,65,12,0.12) !important;
+        }
+
+        /* Primary Button */
+        .stButton > button[kind="primary"] {
+          background: var(--ink);
+          color: #ffffff;
+          border: none;
+          border-radius: 8px;
+          font-weight: 600;
+          font-size: 0.85rem;
+          padding: 0.55rem 1.25rem;
+          box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+          transition: all 0.15s ease;
+        }
+        .stButton > button[kind="primary"]:hover {
+          background: var(--accent);
+          transform: translateY(-1px);
+        }
+        [data-testid="stDownloadButton"] button {
+          background: var(--card) !important;
+          color: var(--ink) !important;
+          border: 1px solid var(--ink) !important;
+          border-radius: 8px !important;
+          font-weight: 600 !important;
+        }
+
+        /* Bento Cards */
+        .bento-card {
+          background: var(--card);
+          border: 1px solid var(--border);
+          border-radius: 12px;
+          padding: 1.15rem 1.25rem;
+          box-shadow: 0 1px 2px rgba(0,0,0,0.03), 0 6px 18px rgba(24,24,27,0.03);
+          margin-bottom: 1rem;
+        }
+        .card-kicker {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 0.68rem;
+          text-transform: uppercase;
+          letter-spacing: 0.14em;
+          color: var(--muted);
+          font-weight: 600;
+          margin-bottom: 0.65rem;
+        }
+
+        /* KPI Row */
+        .kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 0.85rem;
+          margin-bottom: 1.15rem;
+        }
+        .kpi-tile {
+          background: var(--card);
+          border: 1px solid var(--border);
+          border-radius: 12px;
+          padding: 0.9rem 1.05rem;
+          box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+        }
+        .kpi-label {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 0.68rem;
+          text-transform: uppercase;
+          letter-spacing: 0.1em;
+          color: var(--muted);
+        }
+        .kpi-val {
+          font-family: 'Newsreader', Georgia, serif;
+          font-size: 1.65rem;
           font-weight: 700;
-          margin: 0.2rem 0;
+          color: var(--ink);
+          line-height: 1.15;
+          margin: 0.22rem 0 0.12rem 0;
+        }
+        .kpi-sub {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 0.71rem;
+          color: var(--teal);
+        }
+
+        /* Verdict Hero */
+        .verdict-card {
+          border-radius: 12px;
+          padding: 1.1rem 1.25rem;
+          border: 1px solid var(--border);
+          margin: 0.65rem 0 1rem 0;
+        }
+        .verdict-badge {
+          display: inline-block;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 0.68rem;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.12em;
+          padding: 0.2rem 0.55rem;
+          border-radius: 6px;
+          margin-bottom: 0.45rem;
+        }
+        .verdict-title {
+          font-family: 'Newsreader', Georgia, serif;
+          font-size: 1.5rem;
+          font-weight: 700;
+          color: var(--ink);
+          margin: 0 0 0.2rem 0;
         }
         .verdict-meta {
           font-family: 'JetBrains Mono', monospace;
-          font-size: 0.78rem;
+          font-size: 0.76rem;
           color: var(--muted);
         }
 
-        .panel-card {
-          background: var(--surface);
-          border: 1px solid var(--rule);
-          border-radius: 2px;
-          padding: 0.9rem 1rem;
-          margin-bottom: 0.75rem;
-        }
-        .bar-row { margin-bottom: 0.6rem; }
+        /* Bars */
+        .bar-row { margin-bottom: 0.7rem; }
+        .bar-row:last-child { margin-bottom: 0; }
         .bar-head {
           display: flex;
           justify-content: space-between;
-          font-family: 'JetBrains Mono', monospace;
-          font-size: 0.78rem;
-          margin-bottom: 0.22rem;
+          font-size: 0.83rem;
+          font-weight: 500;
+          margin-bottom: 0.25rem;
         }
+        .bar-mono { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; color: var(--muted); }
         .bar-track {
-          height: 9px;
-          background: rgba(28, 26, 21, 0.08);
-          border-radius: 1px;
+          height: 8px;
+          background: var(--subtle);
+          border-radius: 999px;
           overflow: hidden;
         }
-        .bar-fill { height: 100%; }
+        .bar-fill { height: 100%; border-radius: 999px; }
+
+        /* Editorial HTML Table */
+        .ed-table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 0.86rem;
+        }
+        .ed-table th {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 0.69rem;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          color: var(--muted);
+          text-align: left;
+          padding: 0.6rem 0.65rem;
+          border-bottom: 2px solid var(--ink);
+        }
+        .ed-table td {
+          padding: 0.62rem 0.65rem;
+          border-bottom: 1px solid var(--border);
+          color: var(--ink);
+        }
+        .ed-table tr:last-child td { border-bottom: none; }
+        .ed-num { text-align: right !important; font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }
+        .ed-pill {
+          display: inline-block;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 0.65rem;
+          padding: 0.14rem 0.48rem;
+          border-radius: 999px;
+          background: var(--subtle);
+          color: var(--ink);
+          margin-left: 0.4rem;
+        }
+        .ed-pill.win { background: #dcfce7; color: #166534; }
         </style>
         """,
         unsafe_allow_html=True,
     )
 
 
-def render_prob_panel(title: str, probs: np.ndarray):
-    rows_html = []
+def render_prob_card(probs: np.ndarray):
+    rows = []
     for label, p in zip(SHORT_LABELS, probs):
         pct = float(p) * 100
         color = LABEL_HEX[label]
-        rows_html.append(
+        rows.append(
             f'<div class="bar-row">'
-            f'<div class="bar-head"><span>{label}</span><span>{pct:.1f}%</span></div>'
+            f'<div class="bar-head"><span>{label}</span><span class="bar-mono">{pct:.1f}%</span></div>'
             f'<div class="bar-track"><div class="bar-fill" style="width:{pct:.1f}%;background:{color};"></div></div>'
             f'</div>'
         )
     st.markdown(
-        f'<div class="panel-card"><div class="kicker" style="margin-bottom:0.65rem;">{html.escape(title)}</div>{"".join(rows_html)}</div>',
+        f'<div class="bento-card"><div class="card-kicker">Class Probability Spectrum</div>{"".join(rows)}</div>',
         unsafe_allow_html=True,
     )
 
 
-def render_ngram_panel(title: str, contribs: list[tuple[str, float]]):
+def render_ngram_card(title: str, contribs: list[tuple[str, float]]):
     if not contribs:
-        st.info("No vocabulary n-grams matched in this snippet.")
+        st.markdown('<div class="bento-card"><div class="card-kicker">Token Attribution</div><p style="color:#64615b;margin:0;">No vocabulary n-grams matched in this snippet.</p></div>', unsafe_allow_html=True)
         return
     max_abs = max(abs(w) for _, w in contribs) or 1.0
-    rows_html = []
+    rows = []
     for gram, weight in contribs:
         pct = min(100.0, (abs(weight) / max_abs) * 100.0)
-        color = "#35592e" if weight >= 0 else "#8c2f22"
-        sign = "+" if weight >= 0 else ""
-        rows_html.append(
+        color = "#15803d" if weight >= 0 else "#b91c1c"
+        rows.append(
             f'<div class="bar-row">'
-            f'<div class="bar-head"><span>{html.escape(gram)}</span><span>{sign}{weight:.4f}</span></div>'
+            f'<div class="bar-head"><span style="font-family:JetBrains Mono,monospace;font-size:0.8rem;">{html.escape(gram)}</span><span class="bar-mono">{weight:+.4f}</span></div>'
             f'<div class="bar-track"><div class="bar-fill" style="width:{pct:.1f}%;background:{color};"></div></div>'
             f'</div>'
         )
     st.markdown(
-        f'<div class="panel-card"><div class="kicker" style="margin-bottom:0.65rem;">{html.escape(title)}</div>{"".join(rows_html)}</div>',
+        f'<div class="bento-card"><div class="card-kicker">{html.escape(title)}</div>{"".join(rows)}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def render_precision_coverage_svg():
+    # SVG coordinate frame: x=[0.40..0.90], y=[50..100]
+    w, h, pad_l, pad_r, pad_t, pad_b = 520, 235, 44, 18, 18, 34
+    pw, ph = w - pad_l - pad_r, h - pad_t - pad_b
+
+    def sx(tau):
+        return pad_l + ((tau - 0.40) / 0.50) * pw
+
+    def sy(prec):
+        return pad_t + ((100.0 - prec) / 50.0) * ph
+
+    grid = []
+    for yv in [50, 60, 70, 80, 90, 100]:
+        yy = sy(yv)
+        grid.append(f'<line x1="{pad_l}" y1="{yy:.1f}" x2="{w-pad_r}" y2="{yy:.1f}" stroke="#ece7dc" stroke-width="1"/>')
+        grid.append(f'<text x="{pad_l-8}" y="{yy+3:.1f}" text-anchor="end" font-size="9.5" fill="#64615b" font-family="JetBrains Mono,monospace">{yv}%</text>')
+    for tau, cov, _, _, _ in PRECISION_POINTS:
+        xx = sx(tau)
+        grid.append(f'<text x="{xx:.1f}" y="{h-14}" text-anchor="middle" font-size="9.5" fill="#64615b" font-family="JetBrains Mono,monospace">{tau:.2f}</text>')
+        grid.append(f'<text x="{xx:.1f}" y="{h-3}" text-anchor="middle" font-size="8" fill="#949088" font-family="JetBrains Mono,monospace">{cov:.0f}% cov</text>')
+
+    series = [
+        ("TF-IDF + LogReg", 2, "#18181b"),
+        ("Hybrid Cascade", 3, "#c2410c"),
+        ("FinBERT Zero-Shot", 4, "#0f766e"),
+    ]
+    paths = []
+    for name, idx, color in series:
+        pts = " ".join(f"{sx(r[0]):.1f},{sy(r[idx]):.1f}" for r in PRECISION_POINTS)
+        paths.append(f'<polyline fill="none" stroke="{color}" stroke-width="2.4" points="{pts}"/>')
+        for r in PRECISION_POINTS:
+            paths.append(f'<circle cx="{sx(r[0]):.1f}" cy="{sy(r[idx]):.1f}" r="3.4" fill="{color}"/>')
+
+    legend = (
+        '<div style="display:flex;gap:1rem;font-family:JetBrains Mono,monospace;font-size:0.72rem;margin-bottom:0.4rem;">'
+        '<span><span style="display:inline-block;width:10px;height:3px;background:#18181b;vertical-align:middle;margin-right:4px;"></span>TF-IDF + LogReg (71.8% &rarr; 93.5%)</span>'
+        '<span><span style="display:inline-block;width:10px;height:3px;background:#c2410c;vertical-align:middle;margin-right:4px;"></span>Hybrid Cascade</span>'
+        '<span><span style="display:inline-block;width:10px;height:3px;background:#0f766e;vertical-align:middle;margin-right:4px;"></span>FinBERT Zero-Shot</span>'
+        '</div>'
+    )
+    svg = f'<svg viewBox="0 0 {w} {h}" width="100%" style="display:block;">{"".join(grid)}{"".join(paths)}</svg>'
+    st.markdown(
+        f'<div class="bento-card"><div class="card-kicker">Directional Alert Precision vs. Abstention Threshold (tau)</div>{legend}{svg}</div>',
         unsafe_allow_html=True,
     )
 
@@ -248,9 +456,8 @@ def clean_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-@st.cache_resource(show_spinner="Loading & fitting tuned TF-IDF baseline...")
+@st.cache_resource(show_spinner="Preparing TF-IDF signal model...")
 def load_or_train_baseline():
-    """Load saved joblib artifact if available; otherwise train tuned TF-IDF baseline (C=5.0)."""
     if os.path.exists(ARTIFACT_PATH):
         pipe = joblib.load(ARTIFACT_PATH)
         return pipe, None
@@ -263,12 +470,8 @@ def load_or_train_baseline():
     df_all["clean_text"] = df_all["text"].apply(clean_text)
     df_all = df_all[df_all["clean_text"].str.len() > 0].drop_duplicates(subset=["clean_text"]).reset_index(drop=True)
 
-    train_df, temp_df = train_test_split(
-        df_all, test_size=0.30, stratify=df_all["label"], random_state=SEED
-    )
-    _, test_df = train_test_split(
-        temp_df, test_size=0.50, stratify=temp_df["label"], random_state=SEED
-    )
+    train_df, temp_df = train_test_split(df_all, test_size=0.30, stratify=df_all["label"], random_state=SEED)
+    _, test_df = train_test_split(temp_df, test_size=0.50, stratify=temp_df["label"], random_state=SEED)
 
     pipe = Pipeline([
         ("tfidf", TfidfVectorizer(ngram_range=(1, 2), max_features=25000, sublinear_tf=True, min_df=2)),
@@ -291,7 +494,7 @@ def load_or_train_baseline():
     return pipe, metrics
 
 
-@st.cache_resource(show_spinner="Loading ProsusAI/FinBERT model...")
+@st.cache_resource(show_spinner="Loading ProsusAI/FinBERT...")
 def load_finbert():
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
@@ -300,16 +503,10 @@ def load_finbert():
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     model = AutoModelForSequenceClassification.from_pretrained(model_name)
     model.eval()
-
     idx_map = {}
     for idx, lbl in model.config.id2label.items():
         low = lbl.lower()
-        if "neg" in low:
-            idx_map[int(idx)] = 0
-        elif "pos" in low:
-            idx_map[int(idx)] = 1
-        else:
-            idx_map[int(idx)] = 2
+        idx_map[int(idx)] = 0 if "neg" in low else (1 if "pos" in low else 2)
     return tokenizer, model, idx_map, torch
 
 
@@ -332,7 +529,6 @@ def explain_tfidf_prediction(pipe: Pipeline, text: str, class_idx: int, top_k: i
     x_vec = vec.transform([text])
     feature_names = vec.get_feature_names_out()
     weights = clf.coef_[class_idx]
-
     nonzero_cols = x_vec.nonzero()[1]
     contributions = [
         (feature_names[col], round(float(x_vec[0, col] * weights[col]), 4))
@@ -342,45 +538,29 @@ def explain_tfidf_prediction(pipe: Pipeline, text: str, class_idx: int, top_k: i
     return contributions[:top_k]
 
 
-st.set_page_config(page_title="Market Signal Desk — Financial Sentiment NLP", layout="wide")
-inject_editorial_styles()
+st.set_page_config(page_title="TapeSignal — Financial Sentiment NLP", layout="wide", initial_sidebar_state="collapsed")
+inject_design_system()
+
+pipe, metrics = load_or_train_baseline()
+acc_str = f"{metrics['accuracy']:.2%}" if metrics else "82.63%"
+f1_str = f"{metrics['macro_f1']:.4f}" if metrics else "0.7703"
+spd_str = f"{metrics['ms_per_1k']:.1f} ms/1k" if metrics else "104.0 ms/1k"
 
 st.markdown(
-    """
-    <div class="masthead">
-      <div class="kicker">Quantitative NLP &middot; Confidence-Routed Hybrid Architecture</div>
-      <h1 class="masthead-title">Financial News Signal Desk</h1>
-      <p class="masthead-sub">Confidence-gated TF-IDF + Logistic Regression (C=5.0) with FinBERT escalation and token-level log-odds attribution.</p>
+    f"""
+    <div class="topbar">
+      <div class="brand-wrap">
+        <span class="brand-name">TapeSignal</span>
+        <span class="brand-sub">Financial Sentiment &amp; Hybrid Routing</span>
+      </div>
+      <div class="status-pill">
+        <span class="status-dot"></span>
+        <span>11,778 Headlines &middot; Hybrid Macro-F1 0.7729 &middot; Baseline {acc_str}</span>
+      </div>
     </div>
     """,
     unsafe_allow_html=True,
 )
-
-pipe, metrics = load_or_train_baseline()
-
-with st.sidebar:
-    st.markdown('<div class="kicker">Routing Controls</div>', unsafe_allow_html=True)
-    threshold = st.slider(
-        "Confidence Threshold (tau)",
-        min_value=0.40,
-        max_value=0.95,
-        value=0.70,
-        step=0.05,
-        help="At tau=0.70, directional Bearish/Bullish precision reaches 86.5% (vs. 71.8% at tau=0.40). Headlines below tau are flagged for escalation.",
-    )
-    use_finbert = st.checkbox(
-        "Enable Live FinBERT Comparison",
-        value=False,
-        help="Requires torch + transformers (included in requirements-notebook.txt / Hugging Face Spaces).",
-    )
-    st.divider()
-    st.markdown('<div class="kicker">Held-Out Test Baseline</div>', unsafe_allow_html=True)
-    c1, c2 = st.columns(2)
-    c1.metric("Macro-F1", f"{metrics['macro_f1']:.4f}" if metrics else "0.7703")
-    c2.metric("Accuracy", f"{metrics['accuracy']:.2%}" if metrics else "82.63%")
-    st.metric("5-Fold CV Macro-F1", "0.7261 +/- 0.0122")
-    st.metric("Throughput", f"{metrics['ms_per_1k']:.1f} ms / 1k" if metrics else "104.0 ms / 1k")
-    st.caption("11,778 deduplicated headlines · 70/15/15 stratified split")
 
 EXAMPLES = [
     "$NVDA beats Q3 revenue estimates and raises full-year data center guidance by 18%",
@@ -390,27 +570,40 @@ EXAMPLES = [
 ]
 
 tab_single, tab_batch, tab_bench = st.tabs([
-    "Headline Signal & Attribution",
-    "Batch Portfolio Screener",
-    "Benchmark & Hybrid Routing",
+    "Signal Inspector",
+    "Portfolio Screener",
+    "Evaluation & Routing",
 ])
 
 with tab_single:
-    selected_example = st.selectbox("Sample market headlines:", ["(Custom input)"] + EXAMPLES)
-    default_text = EXAMPLES[0] if selected_example == "(Custom input)" else selected_example
-    headline = st.text_area(
-        "Headline or wire snippet",
-        value=default_text,
-        height=88,
-        key=f"headline_{selected_example}",
-    )
+    left_col, right_col = st.columns([1.1, 1], gap="large")
 
-    run_single = st.button("Evaluate Signal", type="primary")
-    if run_single or headline.strip():
+    with left_col:
+        st.markdown('<div class="card-kicker">Headline Input &amp; Routing Policy</div>', unsafe_allow_html=True)
+        selected_example = st.selectbox("Sample market headlines", ["(Custom input)"] + EXAMPLES)
+        default_text = EXAMPLES[0] if selected_example == "(Custom input)" else selected_example
+        headline = st.text_area(
+            "Wire headline",
+            value=default_text,
+            height=92,
+            key=f"headline_{selected_example}",
+        )
+        ctrl_1, ctrl_2 = st.columns([1.4, 1])
+        with ctrl_1:
+            threshold = st.slider(
+                "Abstention threshold (tau)",
+                min_value=0.40,
+                max_value=0.95,
+                value=0.70,
+                step=0.05,
+            )
+        with ctrl_2:
+            use_finbert = st.checkbox("Run FinBERT check", value=False)
+        st.button("Evaluate Signal", type="primary")
+
+    with right_col:
         cleaned = clean_text(headline)
-        if not cleaned:
-            st.warning("Please enter a non-empty headline.")
-        else:
+        if cleaned:
             t0 = time.perf_counter()
             probs = pipe.predict_proba([cleaned])[0]
             lr_ms = (time.perf_counter() - t0) * 1000
@@ -420,92 +613,78 @@ with tab_single:
             abstain = conf < threshold
 
             if abstain:
-                st.markdown(
-                    f"""
-                    <div class="verdict-box uncertain">
-                      <div class="verdict-tag" style="color:#8a6116;">Escalate / Uncertain Signal</div>
-                      <div class="verdict-headline">Abstain &mdash; Route to FinBERT or Analyst Review</div>
-                      <div class="verdict-meta">Baseline lean: {pred_label} ({conf:.1%}) &lt; threshold {threshold:.0%} &middot; Latency: {lr_ms:.2f} ms</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                bg, border_c, badge_bg, badge_c = "#fffbeb", "#f59e0b", "#fef3c7", "#92400e"
+                badge_txt = "ESCALATE TO FINBERT"
+                title_txt = f"Uncertain ({conf:.1%} < {threshold:.0%})"
+                meta_txt = f"Baseline lean: {pred_label} &middot; Stage-1 latency: {lr_ms:.2f} ms"
             else:
-                cls_css = pred_label.lower() if pred_label in ("Bullish", "Bearish") else ""
-                tag_col = LABEL_HEX[pred_label]
-                st.markdown(
-                    f"""
-                    <div class="verdict-box {cls_css}">
-                      <div class="verdict-tag" style="color:{tag_col};">Confident Signal &middot; {SIGNAL_MAP[pred_label]}</div>
-                      <div class="verdict-headline">{pred_label} ({conf:.1%} confidence)</div>
-                      <div class="verdict-meta">Gate passed (&ge; {threshold:.0%}) &middot; Stage-1 TF-IDF + LogReg latency: {lr_ms:.2f} ms</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                bg = LABEL_BG[pred_label]
+                border_c = LABEL_HEX[pred_label]
+                badge_bg = border_c
+                badge_c = "#ffffff"
+                badge_txt = SIGNAL_MAP[pred_label]
+                title_txt = f"{pred_label} ({conf:.1%} confidence)"
+                meta_txt = f"Cleared gate (&ge; {threshold:.0%}) &middot; Stage-1 latency: {lr_ms:.2f} ms"
 
-            col1, col2 = st.columns([1, 1.1])
-            with col1:
-                render_prob_panel("Class Probability Distribution", probs)
-            with col2:
-                contribs = explain_tfidf_prediction(pipe, cleaned, pred_idx)
-                render_ngram_panel(f"Top N-Gram Attribution ({pred_label})", contribs)
+            st.markdown(
+                f"""
+                <div class="verdict-card" style="background:{bg};border-color:{border_c};margin-top:0;">
+                  <span class="verdict-badge" style="background:{badge_bg};color:{badge_c};">{badge_txt}</span>
+                  <div class="verdict-title">{title_txt}</div>
+                  <div class="verdict-meta">{meta_txt}</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            render_prob_card(probs)
+            contribs = explain_tfidf_prediction(pipe, cleaned, pred_idx)
+            render_ngram_card(f"Top N-Gram Drivers ({pred_label})", contribs)
 
             if use_finbert:
                 try:
                     fb_probs, fb_ms = predict_finbert_batch([cleaned])
                     fb_p = fb_probs[0]
                     fb_idx = int(np.argmax(fb_p))
-                    render_prob_panel(
-                        f"ProsusAI/FinBERT Benchmark — {SHORT_LABELS[fb_idx]} ({fb_p[fb_idx]:.1%}, {fb_ms:.1f} ms)",
-                        fb_p,
-                    )
+                    st.caption(f"FinBERT Benchmark: {SHORT_LABELS[fb_idx]} ({fb_p[fb_idx]:.1%}, {fb_ms:.1f} ms)")
                 except ImportError:
-                    st.info("Live FinBERT inference requires `torch` and `transformers` (included in `requirements-notebook.txt` / Colab notebook).")
+                    st.info("Live FinBERT inference requires `torch` and `transformers` (included in `requirements-notebook.txt`).")
 
 with tab_batch:
-    st.subheader("Batch Portfolio Screener")
-    uploaded = st.file_uploader("Upload CSV (optional)", type=["csv"])
-
-    batch_texts = []
+    uploaded = st.file_uploader("Upload CSV feed (optional)", type=["csv"])
     if uploaded is not None:
         up_df = pd.read_csv(uploaded)
-        text_col = st.selectbox("Text column:", up_df.columns.tolist())
+        text_col = st.selectbox("Text column", up_df.columns.tolist())
         batch_texts = up_df[text_col].dropna().astype(str).tolist()[:500]
     else:
-        raw_lines = st.text_area(
-            "Or paste one headline per line:",
-            value="\n".join(EXAMPLES),
-            height=130,
-        )
+        raw_lines = st.text_area("Headlines (one per line)", value="\n".join(EXAMPLES), height=125)
         batch_texts = [line.strip() for line in raw_lines.splitlines() if line.strip()]
 
-    if st.button("Screen Headlines", type="primary") and batch_texts:
+    if batch_texts:
         cleaned_list = [clean_text(t) for t in batch_texts]
         probs_mat = pipe.predict_proba(cleaned_list)
         pred_ids = np.argmax(probs_mat, axis=-1)
         confs = probs_mat.max(axis=-1)
 
+        decisions = [SHORT_LABELS[i] if c >= threshold else "ESCALATE" for i, c in zip(pred_ids, confs)]
+        st.markdown(
+            f"""
+            <div class="kpi-grid">
+              <div class="kpi-tile"><div class="kpi-label">Screened</div><div class="kpi-val">{len(batch_texts)}</div><div class="kpi-sub">Batch feed</div></div>
+              <div class="kpi-tile"><div class="kpi-label">Bullish</div><div class="kpi-val" style="color:#15803d;">{decisions.count('Bullish')}</div><div class="kpi-sub">Buy / Positive</div></div>
+              <div class="kpi-tile"><div class="kpi-label">Bearish</div><div class="kpi-val" style="color:#b91c1c;">{decisions.count('Bearish')}</div><div class="kpi-sub">Sell / Risk</div></div>
+              <div class="kpi-tile"><div class="kpi-label">Escalated</div><div class="kpi-val" style="color:#b45309;">{decisions.count('ESCALATE')}</div><div class="kpi-sub">Confidence &lt; {threshold:.0%}</div></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
         out_df = pd.DataFrame({
             "Headline": batch_texts,
             "Raw_Sentiment": [SHORT_LABELS[i] for i in pred_ids],
             "Confidence": np.round(confs, 4),
-            "Routed_Decision": [
-                SHORT_LABELS[i] if c >= threshold else "ABSTAIN / ESCALATE"
-                for i, c in zip(pred_ids, confs)
-            ],
-            "Signal": [
-                SIGNAL_MAP[SHORT_LABELS[i]] if c >= threshold else "REVIEW"
-                for i, c in zip(pred_ids, confs)
-            ],
+            "Routed_Decision": decisions,
+            "Signal": [SIGNAL_MAP[SHORT_LABELS[i]] if d != "ESCALATE" else "REVIEW" for i, d in zip(pred_ids, decisions)],
         })
-
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Screened", len(out_df))
-        m2.metric("Bullish", int((out_df["Routed_Decision"] == "Bullish").sum()))
-        m3.metric("Bearish", int((out_df["Routed_Decision"] == "Bearish").sum()))
-        m4.metric("Escalated (< tau)", int((out_df["Routed_Decision"] == "ABSTAIN / ESCALATE").sum()))
-
         st.dataframe(out_df, width="stretch", hide_index=True)
         st.download_button(
             "Export CSV Signals",
@@ -515,46 +694,58 @@ with tab_batch:
         )
 
 with tab_bench:
-    st.subheader("Held-Out Test Benchmark (n = 1,767 Deduplicated Headlines)")
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Best Macro-F1", "0.7729", "Hybrid Cascade")
-    k2.metric("Contrast Slice Gain", "+0.0622", "0.6756 -> 0.7378")
-    k3.metric("Alert Precision @ 0.80", "92.1%", "53.7% coverage")
-    k4.metric("Hybrid Speedup", "2.8x faster", "35.4% escalated")
-
-    st.dataframe(
-        BENCHMARK_MODELS.style.format({
-            "Accuracy": "{:.4f}",
-            "Macro-F1": "{:.4f}",
-            "Weighted-F1": "{:.4f}",
-            "Log Loss": "{:.4f}",
-            "ms / 1k Headlines": "{:,.1f}",
-        }),
-        width="stretch",
-        hide_index=True,
+    st.markdown(
+        f"""
+        <div class="kpi-grid">
+          <div class="kpi-tile"><div class="kpi-label">Best Macro-F1</div><div class="kpi-val">0.7729</div><div class="kpi-sub">Hybrid Cascade (tau=0.72)</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Contrast Gain</div><div class="kpi-val">+0.0622</div><div class="kpi-sub">0.6756 &rarr; 0.7378 F1</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Precision @ 0.80</div><div class="kpi-val">92.1%</div><div class="kpi-sub">53.7% headline coverage</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Baseline Speed</div><div class="kpi-val">{spd_str}</div><div class="kpi-sub">249x faster than FinBERT</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    col_c1, col_c2 = st.columns(2)
-    with col_c1:
-        st.subheader("Directional Alert Precision vs. Threshold")
-        chart_df = PRECISION_COVERAGE.set_index("Threshold")[[
-            "TF-IDF + LogReg Precision (%)",
-            "Hybrid Cascade Precision (%)",
-            "FinBERT Zero-Shot Precision (%)",
-        ]]
-        st.line_chart(chart_df, color=["#1c1a15", "#bf4d19", "#14555c"])
-        st.caption("Raising tau from 0.40 to 0.80 lifts TF-IDF + LogReg directional precision from 71.8% to 92.1%.")
+    model_rows = "".join(
+        f"<tr><td><strong>{r['model']}</strong><span class='ed-pill {'win' if 'Top' in r['badge'] or 'Best' in r['badge'] else ''}'>{r['badge']}</span></td>"
+        f"<td class='ed-num'>{r['acc']}</td><td class='ed-num'><strong>{r['f1']}</strong></td>"
+        f"<td class='ed-num'>{r['wf1']}</td><td class='ed-num'>{r['loss']}</td><td class='ed-num'>{r['lat']}</td></tr>"
+        for r in BENCHMARK_MODELS
+    )
+    st.markdown(
+        f"""
+        <div class="bento-card">
+          <div class="card-kicker">Held-Out Test Benchmark (n = 1,767 Deduplicated Headlines &middot; 5-Fold CV: 0.7261 +/- 0.0122)</div>
+          <table class="ed-table">
+            <thead><tr><th>Model</th><th class="ed-num">Accuracy</th><th class="ed-num">Macro-F1</th><th class="ed-num">Weighted-F1</th><th class="ed-num">Log Loss</th><th class="ed-num">CPU Latency / 1k</th></tr></thead>
+            <tbody>{model_rows}</tbody>
+          </table>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    with col_c2:
-        st.subheader("Hard-Case Slice Macro-F1")
-        st.dataframe(
-            BENCHMARK_SLICES.style.format({
-                "TF-IDF + LogReg": "{:.4f}",
-                "TF-IDF + LightGBM": "{:.4f}",
-                "FinBERT (Zero-Shot)": "{:.4f}",
-                "Hybrid Cascade (tau=0.72)": "{:.4f}",
-            }),
-            width="stretch",
-            hide_index=True,
+    col_b1, col_b2 = st.columns([1.05, 1], gap="medium")
+    with col_b1:
+        render_precision_coverage_svg()
+    with col_b2:
+        slice_rows = "".join(
+            f"<tr><td>{r['slice']}</td>"
+            f"<td class='ed-num'>{'<strong>'+r['lr']+'</strong>' if r['best']=='lr' else r['lr']}</td>"
+            f"<td class='ed-num'>{r['lgbm']}</td>"
+            f"<td class='ed-num'>{r['fb']}</td>"
+            f"<td class='ed-num'>{'<strong>'+r['hyb']+'</strong>' if r['best']=='hyb' else r['hyb']}</td></tr>"
+            for r in BENCHMARK_SLICES
         )
-        st.caption("Hybrid escalation cuts FinBERT calls by 64.6% while lifting Contrast/Negation Macro-F1 by +6.22 points.")
+        st.markdown(
+            f"""
+            <div class="bento-card">
+              <div class="card-kicker">Hard-Case Slice Macro-F1</div>
+              <table class="ed-table">
+                <thead><tr><th>Slice</th><th class="ed-num">LogReg</th><th class="ed-num">LightGBM</th><th class="ed-num">FinBERT</th><th class="ed-num">Hybrid</th></tr></thead>
+                <tbody>{slice_rows}</tbody>
+              </table>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
